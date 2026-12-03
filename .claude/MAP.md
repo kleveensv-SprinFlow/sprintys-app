@@ -13,7 +13,7 @@ Lis ce fichier AVANT de chercher. Mets-le à jour si tu ajoutes/déplaces un mod
 - `src/services/` (API/calculs) : workoutService 934, athleteAnalysisContext 761 (contexte IA), foodSearchRank, chatService, checkInService, periodService, notifications, purchases (RevenueCat), resultsOutbox (file hors-ligne), nutritionService, aiNutritionService, aiService, openFoodFactsService, weatherService, coachExerciseService, exportService, moderationService, supabase.ts (client)
 
 ## Fonctionnalités (`src/features/<x>`)
-- **calendar/components** (très gros, 1000–2400 l) : RunWorkoutBuilder, StrengthWorkoutBuilder, StairsWorkoutBuilder, TechnicalWorkoutBuilder, RestDayBuilder, CompetitionBuilder, WorkoutDetailModal, PeriodModal, ProgramModal, Copy*/Repeat*/TemplatePickerModal, CoachReplyBox
+- **calendar/components** (très gros, 1000–2400 l) : RunWorkoutBuilder, StrengthWorkoutBuilder, StairsWorkoutBuilder, TechnicalWorkoutBuilder, RestDayBuilder, CompetitionBuilder, WorkoutDetailModal, PeriodModal, ProgramModal, Copy*/Repeat*/TemplatePickerModal, CoachReplyBox · RunStrip (frise de courses, partagée coach/athlète) · `calendar/runPattern.ts` (saisie express « 150-200-150 / 3x150 / 2x(3x150) », testée)
 - **nutrition** : components (FoodSearchModal 1450, MealSection, MacroLanes, AdaptiveTargetCard…), data/foodCatalogData (1400, données), types
 - **sprinty** (coach IA) : SprintyChatScreen 683, proposalWriter, agentClient, pdf, blocks/ (Chart, Data, Proposal)
 - **performance** : PerformanceView, MaxesBlock, MaxEditSheet, reportPdf · **workout** : progression, chrono, sessionKind

@@ -20,6 +20,7 @@ node tools/preview/shoot.js <scénario> <route> <sortie.png> [hauteur] [--click 
 | hauteur | 844 par défaut. L'écran défile en interne : prendre 1100 à 1700 pour tout voir |
 | `--click "texte"` | touche l'élément portant ce texte avant la capture (répétable, dans l'ordre) pour ouvrir une fenêtre, un onglet… |
 | `--label "Retour"` | touche l'élément portant ce libellé d'accessibilité (boutons à icône seule) |
+| `--type "Libellé=texte"` | remplit le champ portant ce libellé d'accessibilité (ex. `--type "Courses du bloc=150-200-150"`) |
 | `--scroll 300` | fait défiler l'écran de 300 px (négatif pour remonter) |
 
 ## Ajouter un scénario ou des données

@@ -16,6 +16,7 @@ import { useCoachStore } from '../../../store/coach/coachStore';
 import { workoutService } from '../../../services/workoutService';
 import { supabase } from '../../../services/supabase';
 import { AthleteValueKeypadModal } from './AthleteValueKeypadModal';
+import { RunStrip } from './RunStrip';
 import { CopyWorkoutModal } from './CopyWorkoutModal';
 import { RepeatWorkoutModal } from './RepeatWorkoutModal';
 import { ProgramModal } from './ProgramModal';
@@ -1121,6 +1122,56 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({ visible,
                       </Text>
                     )}
 
+                    {sessionCategory === 'course' && (exercise.sets || []).length >= 2 && (() => {
+                      // Shape of the block at a glance; the athlete fills it run by run
+                      const sets = (exercise.sets || []) as any[];
+                      const entry = needsDataEntry && canEdit;
+                      const firstTodo = sets.findIndex((_, i) => !setData[`${exercise.id}_${i}`]?.chrono);
+                      const baseRest = Number(sets[0]?.restSeconds) || 0;
+                      const restLabel = (sec: number) => {
+                        const m = Math.floor(sec / 60);
+                        const r = sec % 60;
+                        return m === 0 ? `${r}″` : r ? `${m}′${String(r).padStart(2, '0')}` : `${m}′`;
+                      };
+                      return (
+                        <View style={styles.runStripBox}>
+                          <RunStrip
+                            maxBarHeight={52}
+                            items={sets.map((st, i) => {
+                              const chrono = setData[`${exercise.id}_${i}`]?.chrono;
+                              const done = !!chrono;
+                              return {
+                                distance: Number(st.distance) || 0,
+                                top: done ? String(chrono).replace('.', ',') : entry && i === firstTodo ? 'à toi' : undefined,
+                                state: !needsDataEntry ? 'default' : done ? 'done' : i === firstTodo ? 'now' : 'todo',
+                              };
+                            })}
+                            gaps={sets.slice(0, -1).map((st) => {
+                              const sec = Number(st.restSeconds) || 0;
+                              return sec > 0 ? { label: restLabel(sec), long: sec > baseRest && baseRest > 0 } : null;
+                            })}
+                            onPressItem={
+                              entry
+                                ? (i) => {
+                                    const idx = allSets.findIndex((x) => x.exercise.id === exercise.id && x.setIndex === i);
+                                    if (idx >= 0) openKeypadAtIndex(idx);
+                                  }
+                                : undefined
+                            }
+                            labelFor={(i) => {
+                              const chrono = setData[`${exercise.id}_${i}`]?.chrono;
+                              const d = Number(sets[i]?.distance) || 0;
+                              return chrono
+                                ? `Course ${i + 1}, ${d} mètres, chrono ${String(chrono).replace('.', ',')}`
+                                : entry
+                                  ? `Course ${i + 1}, ${d} mètres. Saisir le chrono`
+                                  : `Course ${i + 1}, ${d} mètres`;
+                            }}
+                          />
+                        </View>
+                      );
+                    })()}
+
                     <View style={[styles.setsContainer, needsDataEntry && { gap: 0 }]}>
                       {/* Column headers for athlete mode */}
                       {needsDataEntry && (exercise.sets || []).length > 0 && (
@@ -1638,6 +1689,10 @@ export const WorkoutDetailModal: React.FC<WorkoutDetailModalProps> = ({ visible,
 };
 
 const styles = StyleSheet.create({
+  runStripBox: {
+    marginTop: 4,
+    marginBottom: 10,
+  },
   container: {
     flex: 1,
     backgroundColor: theme.colors.backdrop,

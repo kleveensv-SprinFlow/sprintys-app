@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -29,6 +29,17 @@ import { PressableScale } from '../../../shared/components/PressableScale';
 import { IconButton } from '../../../shared/components/IconButton';
 import { SegmentedControl } from '../../../shared/components/SegmentedControl';
 import { EmptyState } from '../../../shared/components/EmptyState';
+import { RunStrip, RunStripMini } from './RunStrip';
+import {
+  MAX_PATTERN_SERIES,
+  RunShape,
+  applyRunShape,
+  detectRunShape,
+  distinctDistances,
+  formatRunPatternInput,
+  formatRunPatternLabel,
+  parseRunPattern,
+} from '../runPattern';
 import { Input } from '../../../shared/components/Input';
 import { Button } from '../../../shared/components/Button';
 import { TimeField, useSessionTime } from './TimeField';
@@ -71,7 +82,21 @@ export interface RunBlockItem {
   targets: { subgroups: string[]; athletes: string[] };
   /** Time goal per run, in seconds (identical blocks only) */
   targetTime?: number;
+  /** The runs are repeated this many times (1 or missing = no series) */
+  series?: number;
+  /** Rest between two series, in seconds */
+  restSeries?: number;
 }
+
+/** The runs of one series of a block (identical blocks are expanded). */
+const blockRuns = (blk: RunBlockItem): RunItem[] =>
+  blk.mode === 'varied' && blk.runs && blk.runs.length > 0
+    ? blk.runs
+    : Array.from({ length: Math.max(1, blk.repsCount) }, (_, i) => ({
+        id: `${blk.id}_r${i}`,
+        distance: blk.distance,
+        intensity: blk.intensity,
+      }));
 
 export interface WorkoutTemplateItem {
   id: string;
@@ -133,7 +158,6 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
 
   // Block Form State
-  const [blockMode, setBlockMode] = useState<'identical' | 'varied'>('identical');
   const [blockName, setBlockName] = useState('');
   const [manualDistanceText, setManualDistanceText] = useState('120');
   const [repsCount, setRepsCount] = useState<number>(3);
@@ -146,6 +170,15 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
   ]);
   const [restReps, setRestReps] = useState<number>(180);
   const [restBlock, setRestBlock] = useState<number>(360);
+  const [seriesCount, setSeriesCount] = useState(1);
+  const [restSeries, setRestSeries] = useState<number>(360);
+  const [isRestSeriesPickerVisible, setIsRestSeriesPickerVisible] = useState(false);
+  // Express field (« 150-200-150 ») and the run being edited on the strip
+  const [expressText, setExpressText] = useState('');
+  const [expressError, setExpressError] = useState<string | null>(null);
+  const expressSelection = useRef({ start: 0, end: 0 });
+  const [selectedRunIdx, setSelectedRunIdx] = useState<number | null>(null);
+  const [selectedDistanceText, setSelectedDistanceText] = useState('');
 
   // Target override per block
   const [blockTargets, setBlockTargets] = useState<{ subgroups: string[], athletes: string[] }>({ subgroups: [], athletes: [] });
@@ -171,7 +204,6 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
 
   // Inline validation messages (instead of popups)
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [distanceError, setDistanceError] = useState<string | null>(null);
   const [favoriteTitleError, setFavoriteTitleError] = useState<string | null>(null);
 
   // Any change to the blocks makes the previous save notice obsolete
@@ -214,7 +246,16 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
   const parseRawBlock = (blk: any, idx: number): RunBlockItem => {
     const exercises = blk.exercises || [];
     const firstEx = exercises[0] || {};
-    const sets = firstEx.sets || [];
+    const allSets = firstEx.sets || [];
+    // Series are saved expanded: keep one series, the count and its rest come from the block
+    const rawSeries = Number(blk.series);
+    const series =
+      Number.isInteger(rawSeries) && rawSeries > 1 && allSets.length % rawSeries === 0 ? rawSeries : 1;
+    const sets = series > 1 ? allSets.slice(0, allSets.length / series) : allSets;
+    const seriesFields =
+      series > 1
+        ? { series, restSeries: sets[sets.length - 1]?.restSeconds ?? blk.restSeries ?? 360 }
+        : {};
 
     // Check if distances in sets differ
     const distances = sets.map((s: any) => s.distance || 100);
@@ -240,6 +281,7 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
         restReps: sets[0]?.restSeconds ?? 180,
         restBlock: blk.restAfterBlock ?? 360,
         targets: firstEx.targets || { subgroups: [], athletes: [] },
+        ...seriesFields,
       };
     } else {
       const firstSet = sets[0] || {};
@@ -258,6 +300,7 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
         restBlock: blk.restAfterBlock ?? 360,
         targetTime: typeof firstSet.target_time_s === 'number' ? firstSet.target_time_s : undefined,
         targets: firstEx.targets || { subgroups: [], athletes: [] },
+        ...seriesFields,
       };
     }
   };
@@ -345,12 +388,25 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
     return `${secs}s`;
   };
 
+  /** « 3′ », « 1′30 », « 45″ » for the strip */
+  const formatRestShort = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+    if (m === 0) return `${sec}″`;
+    return sec ? `${m}′${String(sec).padStart(2, '0')}` : `${m}′`;
+  };
+
   const getBlockSummary = (blk: RunBlockItem) => {
-    if (blk.mode === 'varied' && blk.runs && blk.runs.length > 0) {
-      const distStr = blk.runs.map((r) => `${r.distance}m`).join(' - ');
-      return `${distStr}  •  Rép: ${formatRestDisplay(blk.restReps)}  •  Bloc: ${formatRestDisplay(blk.restBlock)}`;
-    }
-    return `${blk.repsCount} × ${blk.distance}m  •  ${blk.intensity}%  •  Rép: ${formatRestDisplay(blk.restReps)}  •  Bloc: ${formatRestDisplay(blk.restBlock)}`;
+    const runs = blockRuns(blk);
+    const series = blk.series ?? 1;
+    const intensities = new Set(runs.map((r) => r.intensity));
+    const parts = [
+      formatRunPatternLabel(runs.map((r) => r.distance), series),
+      intensities.size === 1 ? `${runs[0]?.intensity ?? blk.intensity} %` : 'intensité variable',
+    ];
+    if (runs.length > 1) parts.push(`récup ${formatRestDisplay(blk.restReps)}`);
+    if (series > 1) parts.push(`entre séries ${formatRestDisplay(blk.restSeries ?? blk.restBlock)}`);
+    return parts.join(' · ');
   };
 
   const getTargetsLabel = (targets?: { subgroups: string[]; athletes: string[] }) => {
@@ -379,44 +435,144 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
     return `${names[0]} +${names.length - 1}`;
   };
 
-  // Open Add Sheet
+  // ---- Block sheet: one list of runs for a series, written as a pattern, drawn as a strip ----
+  const rebuildRuns = (distances: number[], prev: RunItem[]): RunItem[] =>
+    distances.map((d, i) => ({
+      id: prev[i]?.id ?? String(uuid.v4()),
+      distance: d,
+      intensity: prev[i]?.intensity ?? prev[prev.length - 1]?.intensity ?? intensity,
+    }));
+
+  /** Sets the runs (and series) and writes them back in the express field. */
+  const commitRuns = (runs: RunItem[], series: number = seriesCount) => {
+    setVariedRuns(runs);
+    setSeriesCount(series);
+    setExpressText(formatRunPatternInput(runs.map((r) => r.distance), series));
+    setExpressError(null);
+  };
+
+  const patternLimits = { maxDistance: MAX_RUN_DISTANCE_M, maxRuns: MAX_RUN_REPS };
+
+  const handleExpressChange = (text: string) => {
+    setExpressText(text);
+    setSelectedRunIdx(null);
+    if (!text.trim()) {
+      setExpressError(null);
+      return;
+    }
+    const parsed = parseRunPattern(text, patternLimits);
+    if (!parsed) {
+      setExpressError(`Écris par exemple 150-200-150, 3x150 ou 2x(3x150). Jusqu’à ${MAX_RUN_REPS} courses de ${MAX_RUN_DISTANCE_M.toLocaleString('fr-FR')} m maximum.`);
+      return;
+    }
+    setExpressError(null);
+    setVariedRuns((prev) => rebuildRuns(parsed.runs, prev));
+    setSeriesCount(parsed.series);
+  };
+
+  /** Keys the phone's number pad lacks on both Android and iOS: inserted where the cursor is. */
+  const insertInExpress = (symbol: string) => {
+    const { start, end } = expressSelection.current;
+    const from = Math.min(start, expressText.length);
+    const to = Math.min(Math.max(end, from), expressText.length);
+    const next = expressText.slice(0, from) + symbol + expressText.slice(to);
+    expressSelection.current = { start: from + symbol.length, end: from + symbol.length };
+    handleExpressChange(next);
+  };
+
+  const handleApplyShape = (shape: RunShape) => {
+    const distances = variedRuns.map((r) => r.distance);
+    if (shape !== 'identical' && distinctDistances(distances) < 2) {
+      toast('info', 'Il faut au moins deux distances', 'Écris par exemple 150-200 puis choisis la forme.');
+      return;
+    }
+    const next = applyRunShape(distances, shape);
+    if (next.length * seriesCount > MAX_RUN_REPS) {
+      toast('warning', `Un bloc ne peut pas dépasser ${MAX_RUN_REPS} courses.`);
+      return;
+    }
+    setSelectedRunIdx(null);
+    commitRuns(rebuildRuns(next, variedRuns));
+  };
+
+  const handleChangeSeries = (delta: number) => {
+    const next = Math.min(MAX_PATTERN_SERIES, Math.max(1, seriesCount + delta));
+    if (next * variedRuns.length > MAX_RUN_REPS) {
+      toast('warning', `Un bloc ne peut pas dépasser ${MAX_RUN_REPS} courses.`);
+      return;
+    }
+    commitRuns(variedRuns, next);
+  };
+
+  /** Same intensity for every run of the block. */
+  const blockIntensity = variedRuns.every((r) => r.intensity === variedRuns[0]?.intensity)
+    ? variedRuns[0]?.intensity ?? intensity
+    : null;
+  const allSameDistance = variedRuns.every((r) => r.distance === variedRuns[0]?.distance);
+  const currentShape = variedRuns.length > 1 ? detectRunShape(variedRuns.map((r) => r.distance)) : null;
+  const handleChangeAllIntensity = (delta: number) => {
+    const base = blockIntensity ?? variedRuns[0]?.intensity ?? intensity;
+    const next = Math.min(100, Math.max(5, base + delta));
+    setIntensity(next);
+    setVariedRuns((prev) => prev.map((r) => ({ ...r, intensity: next })));
+  };
+
+  const handleSelectRun = (idx: number) => {
+    if (selectedRunIdx === idx) {
+      setSelectedRunIdx(null);
+      return;
+    }
+    setSelectedRunIdx(idx);
+    setSelectedDistanceText(String(variedRuns[idx]?.distance ?? ''));
+  };
+
+  const handleSelectedDistanceChange = (text: string) => {
+    const clean = text.replace(/[^0-9]/g, '').slice(0, 5);
+    setSelectedDistanceText(clean);
+    const d = parseInt(clean, 10);
+    if (selectedRunIdx === null || !Number.isInteger(d) || d < 1 || d > MAX_RUN_DISTANCE_M) return;
+    commitRuns(variedRuns.map((r, i) => (i === selectedRunIdx ? { ...r, distance: d } : r)));
+  };
+
+  const handleSelectedIntensity = (delta: number) => {
+    if (selectedRunIdx === null) return;
+    setVariedRuns((prev) =>
+      prev.map((r, i) => (i === selectedRunIdx ? { ...r, intensity: Math.min(100, Math.max(5, r.intensity + delta)) } : r))
+    );
+  };
+
+  // Open Add Sheet: starts from the last block the coach made (distance × reps)
   const handleOpenAddSheet = () => {
     setTargetTimeText('');
-    setDistanceError(null);
     setEditingBlockId(null);
-    setBlockMode('identical');
     setBlockName(`Bloc ${blocks.length + 1}`);
     setBlockTargets({ subgroups: [], athletes: [] });
-    setVariedRuns([
-      { id: String(uuid.v4()), distance: 120, intensity: 95 },
-      { id: String(uuid.v4()), distance: 150, intensity: 95 },
-      { id: String(uuid.v4()), distance: 120, intensity: 95 },
-    ]);
+    setSelectedRunIdx(null);
+    const dist = parseInt(manualDistanceText, 10);
+    const safeDist = Number.isInteger(dist) && dist >= 1 && dist <= MAX_RUN_DISTANCE_M ? dist : 120;
+    const reps = Math.min(MAX_RUN_REPS, Math.max(1, repsCount));
+    setRestSeries(restBlock);
+    commitRuns(
+      Array.from({ length: reps }, () => ({ id: String(uuid.v4()), distance: safeDist, intensity })),
+      1
+    );
     setIsBlockSheetVisible(true);
   };
 
   // Open Edit Sheet
   const handleStartEdit = (block: RunBlockItem) => {
-    setDistanceError(null);
     setEditingBlockId(block.id);
-    setBlockMode(block.mode || 'identical');
     setBlockName(block.name);
-    setManualDistanceText(String(block.distance));
-    setRepsCount(block.repsCount);
-    setIntensity(block.intensity);
     setTargetTimeText(block.targetTime ? String(block.targetTime).replace('.', ',') : '');
-    if (block.runs && block.runs.length > 0) {
-      setVariedRuns(block.runs.map((r) => ({ ...r })));
-    } else {
-      setVariedRuns([
-        { id: String(uuid.v4()), distance: block.distance, intensity: block.intensity },
-      ]);
-    }
+    setSelectedRunIdx(null);
     setRestReps(block.restReps);
     setRestBlock(block.restBlock);
-
+    setRestSeries(block.restSeries ?? block.restBlock);
+    commitRuns(
+      blockRuns(block).map((r) => ({ ...r, id: String(uuid.v4()) })),
+      Math.max(1, block.series ?? 1)
+    );
     setBlockTargets(block.targets || { subgroups: [], athletes: [] });
-
     setIsBlockSheetVisible(true);
   };
 
@@ -424,162 +580,93 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
     setBlocks((prev) => prev.filter((b) => b.id !== id));
   };
 
-  // Varied Runs Management inside Block Sheet
   const handleAddRunToBlock = () => {
-    if (variedRuns.length >= MAX_RUN_REPS) {
+    if ((variedRuns.length + 1) * seriesCount > MAX_RUN_REPS) {
       toast('warning', `Un bloc ne peut pas dépasser ${MAX_RUN_REPS} courses.`);
       return;
     }
     const lastRun = variedRuns[variedRuns.length - 1];
-    const nextDist = lastRun ? lastRun.distance : 120;
-    const nextInt = lastRun ? lastRun.intensity : 95;
-    setVariedRuns((prev) => [
-      ...prev,
-      { id: String(uuid.v4()), distance: nextDist, intensity: nextInt },
+    commitRuns([
+      ...variedRuns,
+      { id: String(uuid.v4()), distance: lastRun ? lastRun.distance : 120, intensity: lastRun ? lastRun.intensity : intensity },
     ]);
   };
 
-  const handleRemoveRunFromBlock = (runId: string) => {
+  const handleRemoveRunFromBlock = (idx: number) => {
     if (variedRuns.length <= 1) {
       toast('warning', 'Un bloc doit comporter au moins une course.');
       return;
     }
-    setVariedRuns((prev) => prev.filter((r) => r.id !== runId));
+    setSelectedRunIdx(null);
+    commitRuns(variedRuns.filter((_, i) => i !== idx));
   };
 
-  const handleUpdateRunField = (runId: string, field: 'distance' | 'intensity', val: number) => {
-    setVariedRuns((prev) =>
-      prev.map((r) => (r.id === runId ? { ...r, [field]: val } : r))
-    );
-  };
-
-  // Submit Block Sheet
+  // Submit Block Sheet: saved as « identical » when every run is the same (keeps the time goal), « varied » otherwise
   const handleSaveBlockSheet = () => {
-    if (blockMode === 'identical') {
-      const distNum = parseInt(manualDistanceText, 10);
-      if (!Number.isInteger(distNum) || distNum < 1 || distNum > MAX_RUN_DISTANCE_M || !/^\d+$/.test(manualDistanceText.trim())) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        setDistanceError(`Saisis une distance entre 1 et ${MAX_RUN_DISTANCE_M.toLocaleString('fr-FR')} m.`);
-        return;
-      }
-
-      if (repsCount < 1 || repsCount > MAX_RUN_REPS) {
-        toast('warning', `Choisis entre 1 et ${MAX_RUN_REPS} répétitions.`);
-        return;
-      }
-
-      const rawTarget = targetTimeText.trim().replace(',', '.');
-      let parsedTarget: number | undefined;
-      if (rawTarget) {
-        // 7.20 or 1:05.3
-        const m = rawTarget.match(/^(\d+):(\d+(?:\.\d+)?)$/);
-        const v = m ? parseInt(m[1], 10) * 60 + parseFloat(m[2]) : parseFloat(rawTarget);
-        if (!Number.isFinite(v) || v <= 0 || v > 3600) {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-          toast('warning', 'Objectif chrono invalide', 'Écris-le comme 7,20 ou 1:05,3.');
-          return;
-        }
-        parsedTarget = Math.round(v * 100) / 100;
-      }
-      const defaultTitle = `${repsCount} × ${distNum}m (${intensity}%)`;
-      const finalName = blockName.trim() || defaultTitle;
-
-      if (editingBlockId) {
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === editingBlockId
-              ? {
-                  ...b,
-                  name: finalName,
-                  mode: 'identical',
-                  distance: distNum,
-                  repsCount,
-                  intensity,
-                  runs: [],
-                  restReps,
-                  restBlock,
-                  targets: blockTargets,
-                  targetTime: parsedTarget,
-                }
-              : b
-          )
-        );
-      } else {
-        const newBlock: RunBlockItem = {
-          id: String(uuid.v4()),
-          name: finalName,
-          mode: 'identical',
-          distance: distNum,
-          repsCount,
-          intensity,
-          runs: [],
-          restReps,
-          restBlock,
-          targets: blockTargets,
-          targetTime: parsedTarget,
-        };
-        setBlocks((prev) => [...prev, newBlock]);
-      }
-
-      // Save memory
-      AsyncStorage.setItem(STORAGE_RUN_DISTANCE_KEY, String(distNum));
-      AsyncStorage.setItem(STORAGE_RUN_REPS_KEY, String(repsCount));
-      AsyncStorage.setItem(STORAGE_RUN_INTENSITY_KEY, String(intensity));
-      AsyncStorage.setItem(STORAGE_RUN_REST_REPS_KEY, String(restReps));
-      AsyncStorage.setItem(STORAGE_RUN_REST_BLOCK_KEY, String(restBlock));
-    } else {
-      // Varied mode
-      if (variedRuns.length === 0) {
-        toast('warning', 'Ajoute au moins une course à ce bloc.');
-        return;
-      }
-
-      if (variedRuns.length > MAX_RUN_REPS || variedRuns.some((r) => !Number.isInteger(r.distance) || r.distance < 1 || r.distance > MAX_RUN_DISTANCE_M)) {
-        toast('warning', `Choisis entre 1 et ${MAX_RUN_REPS} courses de 1 à ${MAX_RUN_DISTANCE_M.toLocaleString('fr-FR')} m.`);
-        return;
-      }
-
-      const distSummary = variedRuns.map((r) => `${r.distance}m`).join(' - ');
-      const finalName = blockName.trim() || `Bloc : ${distSummary}`;
-
-      if (editingBlockId) {
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === editingBlockId
-              ? {
-                  ...b,
-                  name: finalName,
-                  mode: 'varied',
-                  distance: variedRuns[0].distance,
-                  repsCount: variedRuns.length,
-                  intensity: variedRuns[0].intensity,
-                  runs: variedRuns,
-                  restReps,
-                  restBlock,
-                  targets: blockTargets,
-                }
-              : b
-          )
-        );
-      } else {
-        const newBlock: RunBlockItem = {
-          id: String(uuid.v4()),
-          name: finalName,
-          mode: 'varied',
-          distance: variedRuns[0].distance,
-          repsCount: variedRuns.length,
-          intensity: variedRuns[0].intensity,
-          runs: variedRuns,
-          restReps,
-          restBlock,
-          targets: blockTargets,
-        };
-        setBlocks((prev) => [...prev, newBlock]);
-      }
-
-      AsyncStorage.setItem(STORAGE_RUN_REST_REPS_KEY, String(restReps));
-      AsyncStorage.setItem(STORAGE_RUN_REST_BLOCK_KEY, String(restBlock));
+    if (expressError) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      toast('warning', 'Je n’ai pas compris les courses', 'Écris par exemple 150-200-150, 3x150 ou 2x(3x150).');
+      return;
     }
+    const runs = variedRuns;
+    if (runs.length === 0) {
+      toast('warning', 'Ajoute au moins une course à ce bloc.');
+      return;
+    }
+    if (
+      runs.length * seriesCount > MAX_RUN_REPS ||
+      runs.some((r) => !Number.isInteger(r.distance) || r.distance < 1 || r.distance > MAX_RUN_DISTANCE_M)
+    ) {
+      toast('warning', `Choisis entre 1 et ${MAX_RUN_REPS} courses de 1 à ${MAX_RUN_DISTANCE_M.toLocaleString('fr-FR')} m.`);
+      return;
+    }
+
+    const isIdentical = runs.every((r) => r.distance === runs[0].distance && r.intensity === runs[0].intensity);
+
+    let parsedTarget: number | undefined;
+    const rawTarget = targetTimeText.trim().replace(',', '.');
+    if (isIdentical && rawTarget) {
+      // 7.20 or 1:05.3
+      const m = rawTarget.match(/^(\d+):(\d+(?:\.\d+)?)$/);
+      const v = m ? parseInt(m[1], 10) * 60 + parseFloat(m[2]) : parseFloat(rawTarget);
+      if (!Number.isFinite(v) || v <= 0 || v > 3600) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        toast('warning', 'Objectif chrono invalide', 'Écris-le comme 7,20 ou 1:05,3.');
+        return;
+      }
+      parsedTarget = Math.round(v * 100) / 100;
+    }
+
+    const label = formatRunPatternLabel(runs.map((r) => r.distance), seriesCount);
+    const shape = isIdentical
+      ? { mode: 'identical' as const, distance: runs[0].distance, repsCount: runs.length, intensity: runs[0].intensity, runs: [], targetTime: parsedTarget }
+      : { mode: 'varied' as const, distance: runs[0].distance, repsCount: runs.length, intensity: runs[0].intensity, runs: runs.map((r) => ({ ...r })), targetTime: undefined };
+    const fields = {
+      name: blockName.trim() || label,
+      ...shape,
+      restReps,
+      restBlock,
+      targets: blockTargets,
+      series: seriesCount > 1 ? seriesCount : undefined,
+      restSeries: seriesCount > 1 ? restSeries : undefined,
+    };
+
+    if (editingBlockId) {
+      setBlocks((prev) => prev.map((b) => (b.id === editingBlockId ? { ...b, ...fields } : b)));
+    } else {
+      setBlocks((prev) => [...prev, { id: String(uuid.v4()), ...fields }]);
+    }
+
+    // Remember the block for the next one
+    if (isIdentical) {
+      AsyncStorage.setItem(STORAGE_RUN_DISTANCE_KEY, String(runs[0].distance));
+      AsyncStorage.setItem(STORAGE_RUN_REPS_KEY, String(runs.length));
+      AsyncStorage.setItem(STORAGE_RUN_INTENSITY_KEY, String(runs[0].intensity));
+      setManualDistanceText(String(runs[0].distance));
+      setRepsCount(runs.length);
+    }
+    AsyncStorage.setItem(STORAGE_RUN_REST_REPS_KEY, String(restReps));
+    AsyncStorage.setItem(STORAGE_RUN_REST_BLOCK_KEY, String(restBlock));
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setIsBlockSheetVisible(false);
@@ -740,31 +827,23 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
       const isLastBlock = idx === items.length - 1;
       const exerciseId = `${blk.id}_ex`;
 
-      let sets: any[] = [];
-      let summaryName = '';
-
-      if (blk.mode === 'varied' && blk.runs && blk.runs.length > 0) {
-        summaryName = blk.runs.map((r) => `${r.distance}m`).join(' - ');
-        sets = blk.runs.map((r, sIdx) => {
-          const isLastRun = sIdx === blk.runs.length - 1;
-          return {
-            id: `${blk.id}_set_${sIdx}`,
+      // One series of runs, repeated: the last run of a series rests « entre séries », the very last one « après le bloc »
+      const runs = blockRuns(blk);
+      const series = Math.max(1, blk.series ?? 1);
+      const summaryName = formatRunPatternLabel(runs.map((r) => r.distance), series);
+      const withTarget = blk.mode !== 'varied' && !!blk.targetTime;
+      const sets: any[] = [];
+      for (let sr = 0; sr < series; sr++) {
+        runs.forEach((r, rIdx) => {
+          const isLastOfSeries = rIdx === runs.length - 1;
+          const isLast = isLastOfSeries && sr === series - 1;
+          sets.push({
+            id: `${blk.id}_set_${sets.length}`,
             distance: r.distance,
             intensity: r.intensity,
-            restSeconds: isLastRun ? blk.restBlock : blk.restReps,
-          };
-        });
-      } else {
-        summaryName = `${blk.repsCount} × ${blk.distance}m`;
-        sets = Array.from({ length: blk.repsCount }).map((_, sIdx) => {
-          const isLastRep = sIdx === blk.repsCount - 1;
-          return {
-            id: `${blk.id}_set_${sIdx}`,
-            distance: blk.distance,
-            intensity: blk.intensity,
-            ...(blk.targetTime ? { target_time_s: blk.targetTime } : {}),
-            restSeconds: isLastRep ? blk.restBlock : blk.restReps,
-          };
+            ...(withTarget ? { target_time_s: blk.targetTime } : {}),
+            restSeconds: isLast ? blk.restBlock : isLastOfSeries ? blk.restSeries ?? blk.restBlock : blk.restReps,
+          });
         });
       }
 
@@ -773,6 +852,7 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
         name: blk.name || `Bloc ${idx + 1} : ${summaryName}`,
         type: 'sprint',
         restAfterBlock: blk.restBlock,
+        ...(series > 1 ? { series, restSeries: blk.restSeries ?? blk.restBlock } : {}),
         exercises: [
           {
             id: exerciseId,
@@ -1204,6 +1284,11 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
                         {item.name}
                       </Text>
                       <Text style={styles.blockSummary}>{getBlockSummary(item)}</Text>
+                      <RunStripMini
+                        distances={Array.from({ length: Math.max(1, item.series ?? 1) }).flatMap(() =>
+                          blockRuns(item).map((r) => r.distance)
+                        )}
+                      />
                       {targetLabel ? (
                         <View style={styles.targetBadge}>
                           <Feather name="users" size={11} color={BLUE} />
@@ -1313,89 +1398,189 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
                   />
                 </View>
 
-                {/* 2. STRUCTURE DU BLOC (IDENTIQUE VS VARIÉ) */}
-                <Text style={styles.sectionCaption}>Structure du bloc</Text>
+                {/* 2. COURSES : saisie express, frise, forme */}
+                <Text style={styles.sectionCaption}>Courses</Text>
                 <View style={[styles.groupedCard, styles.paddedCard]}>
-                  <SegmentedControl
-                    options={[
-                      { key: 'identical', label: 'Identiques' },
-                      { key: 'varied', label: 'Enchaînement varié' },
-                    ]}
-                    value={blockMode}
-                    onChange={setBlockMode}
-                  />
-                  <Text style={styles.helperText}>
-                    {blockMode === 'identical'
-                      ? 'Même distance et même intensité à chaque répétition.'
-                      : 'Une distance et une intensité propres à chaque course.'}
-                  </Text>
-                </View>
+                  <View style={[styles.expressBox, expressError ? styles.inputBoxError : null]}>
+                    <TextInput
+                      style={styles.expressInput}
+                      value={expressText}
+                      onChangeText={handleExpressChange}
+                      onSelectionChange={(e) => {
+                        expressSelection.current = e.nativeEvent.selection;
+                      }}
+                      keyboardType="number-pad"
+                      placeholder="150-200-150 ou 3x150"
+                      placeholderTextColor={theme.colors.textMuted}
+                      selectionColor={BLUE}
+                      autoCorrect={false}
+                      maxLength={60}
+                      accessibilityLabel="Courses du bloc, par exemple 150-200-150 ou 3x150"
+                    />
+                  </View>
+                  <View style={styles.keysRow}>
+                    {[
+                      { sym: '-', label: '–', a11y: 'Insérer un tiret' },
+                      { sym: 'x', label: '×', a11y: 'Insérer le signe fois' },
+                      { sym: '(', label: '(', a11y: 'Ouvrir une parenthèse' },
+                      { sym: ')', label: ')', a11y: 'Fermer une parenthèse' },
+                    ].map((k) => (
+                      <PressableScale
+                        key={k.sym}
+                        haptic="selection"
+                        activeScale={0.9}
+                        onPress={() => insertInExpress(k.sym)}
+                        accessibilityRole="button"
+                        accessibilityLabel={k.a11y}
+                        style={styles.keyChip}
+                      >
+                        <Text style={styles.keyChipText}>{k.label}</Text>
+                      </PressableScale>
+                    ))}
+                  </View>
+                  {expressError ? (
+                    <View style={styles.fieldErrorRow}>
+                      <Feather name="alert-circle" size={13} color={theme.colors.error} />
+                      <Text style={styles.fieldErrorText}>{expressError}</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.helperText}>
+                      Sépare les distances par un tiret : 150-200-150. « 3x150 » répète, « 2x(…) » fait des séries.
+                    </Text>
+                  )}
 
-                {blockMode === 'identical' ? (
-                  <>
-                    {/* Distance */}
-                    <Text style={styles.sectionCaption}>Distance</Text>
-                    <View style={[styles.groupedCard, styles.paddedCard]}>
-                      <View style={styles.manualDistanceRow}>
-                        <Text style={styles.rowTitle}>Distance de course</Text>
-                        <View style={[styles.distanceInputBox, distanceError ? styles.inputBoxError : null]}>
+                  <View style={styles.stripBox}>
+                    <RunStrip
+                      items={variedRuns.map((r) => ({
+                        distance: r.distance,
+                        top: blockIntensity === null ? `${r.intensity}%` : undefined,
+                      }))}
+                      gaps={variedRuns.slice(1).map(() => ({ label: formatRestShort(restReps) }))}
+                      selectedIndex={selectedRunIdx}
+                      onPressItem={handleSelectRun}
+                      labelFor={(i) => `Course ${i + 1}, ${variedRuns[i]?.distance} mètres à ${variedRuns[i]?.intensity} %. Toucher pour modifier`}
+                    />
+                  </View>
+
+                  {selectedRunIdx !== null && variedRuns[selectedRunIdx] ? (
+                    <View style={styles.runEditor}>
+                      <View style={styles.runEditorHead}>
+                        <Text style={styles.rowTitle}>Course {selectedRunIdx + 1}</Text>
+                        <IconButton
+                          icon="trash-2"
+                          tone="danger"
+                          size={34}
+                          onPress={() => handleRemoveRunFromBlock(selectedRunIdx)}
+                          accessibilityLabel={`Supprimer la course ${selectedRunIdx + 1}`}
+                        />
+                      </View>
+                      <View style={styles.paramRowTight}>
+                        <Text style={styles.rowSub}>Distance</Text>
+                        <View style={styles.distanceInputBox}>
                           <TextInput
                             style={styles.distanceInputField}
                             keyboardType="number-pad"
-                            value={manualDistanceText}
-                            onChangeText={(t) => {
-                              setManualDistanceText(t);
-                              if (distanceError) setDistanceError(null);
-                            }}
+                            value={selectedDistanceText}
+                            onChangeText={handleSelectedDistanceChange}
                             maxLength={5}
                             selectTextOnFocus
                             selectionColor={BLUE}
-                            accessibilityLabel="Distance en mètres"
+                            accessibilityLabel={`Distance de la course ${selectedRunIdx + 1}, en mètres`}
                           />
                           <Text style={styles.unitText}>m</Text>
                         </View>
                       </View>
-                      {distanceError ? (
-                        <View style={styles.fieldErrorRow}>
-                          <Feather name="alert-circle" size={13} color={theme.colors.error} />
-                          <Text style={styles.fieldErrorText}>{distanceError}</Text>
-                        </View>
-                      ) : null}
+                      <View style={styles.paramRowTight}>
+                        <Text style={styles.rowSub}>Intensité</Text>
+                        {renderStepper(
+                          `${variedRuns[selectedRunIdx].intensity}%`,
+                          `l’intensité de la course ${selectedRunIdx + 1}`,
+                          () => handleSelectedIntensity(-5),
+                          () => handleSelectedIntensity(5)
+                        )}
+                      </View>
                     </View>
+                  ) : (
+                    <Text style={styles.helperText}>Touche une barre pour changer sa distance ou son intensité.</Text>
+                  )}
 
-                    {/* Répétitions & Intensité (5% à 100%) */}
-                    <Text style={styles.sectionCaption}>Répétitions & intensité</Text>
-                    <View style={styles.groupedCard}>
-                      <View style={styles.paramRow}>
-                        <View style={styles.paramLabelBox}>
-                          <Text style={styles.rowTitle}>Répétitions</Text>
-                          <Text style={styles.rowSub}>Nombre de courses dans le bloc</Text>
-                        </View>
-                        {renderStepper(
-                          String(repsCount),
-                          'les répétitions',
-                          () => setRepsCount((r) => Math.max(1, r - 1)),
-                          () => setRepsCount((r) => Math.min(MAX_RUN_REPS, r + 1))
-                        )}
-                      </View>
+                  <View style={styles.shapeRow}>
+                    {(
+                      [
+                        { key: 'identical', label: 'Identiques' },
+                        { key: 'pyramid', label: 'Pyramide' },
+                        { key: 'up', label: 'Montante' },
+                        { key: 'down', label: 'Descendante' },
+                      ] as { key: RunShape; label: string }[]
+                    ).map((opt) => {
+                      const on = currentShape === opt.key;
+                      return (
+                        <PressableScale
+                          key={opt.key}
+                          haptic="selection"
+                          activeScale={0.95}
+                          onPress={() => handleApplyShape(opt.key)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`Forme ${opt.label}`}
+                          style={[styles.shapeChip, on && styles.shapeChipOn]}
+                        >
+                          <Text style={[styles.shapeChipText, on && styles.shapeChipTextOn]}>{opt.label}</Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
 
+                  <PressableScale
+                    haptic="selection"
+                    activeScale={0.98}
+                    onPress={handleAddRunToBlock}
+                    accessibilityRole="button"
+                    style={styles.addRunRow}
+                  >
+                    <Feather name="plus" size={16} color={BLUE} />
+                    <Text style={[styles.rowTitle, styles.rowTitleBlue]}>Ajouter une course</Text>
+                    <Text style={styles.volumeText}>
+                      {(variedRuns.reduce((t, r) => t + r.distance, 0) * seriesCount).toLocaleString('fr-FR')} m
+                    </Text>
+                  </PressableScale>
+                </View>
+
+                {/* Séries & intensité */}
+                <Text style={styles.sectionCaption}>Séries & intensité</Text>
+                <View style={styles.groupedCard}>
+                  <View style={styles.paramRow}>
+                    <View style={styles.paramLabelBox}>
+                      <Text style={styles.rowTitle}>Séries</Text>
+                      <Text style={styles.rowSub}>
+                        {seriesCount > 1
+                          ? `${formatRunPatternLabel(variedRuns.map((r) => r.distance), seriesCount)}`
+                          : 'Répète toutes les courses du bloc'}
+                      </Text>
+                    </View>
+                    {renderStepper(String(seriesCount), 'les séries', () => handleChangeSeries(-1), () => handleChangeSeries(1))}
+                  </View>
+
+                  <View style={styles.rowDivider} />
+
+                  <View style={styles.paramRow}>
+                    <View style={styles.paramLabelBox}>
+                      <Text style={styles.rowTitle}>Intensité</Text>
+                      <Text style={styles.rowSub}>
+                        {blockIntensity === null ? 'Différente selon les courses' : 'Toutes les courses, de 5 % à 100 %'}
+                      </Text>
+                    </View>
+                    {renderStepper(
+                      blockIntensity === null ? '—' : `${blockIntensity}%`,
+                      'l’intensité de toutes les courses',
+                      () => handleChangeAllIntensity(-5),
+                      () => handleChangeAllIntensity(5)
+                    )}
+                  </View>
+
+                  {allSameDistance ? (
+                    <>
                       <View style={styles.rowDivider} />
-
-                      <View style={styles.paramRow}>
-                        <View style={styles.paramLabelBox}>
-                          <Text style={styles.rowTitle}>Intensité</Text>
-                          <Text style={styles.rowSub}>De 5 % à 100 %</Text>
-                        </View>
-                        {renderStepper(
-                          `${intensity}%`,
-                          'l’intensité',
-                          () => setIntensity((i) => Math.max(5, i - 5)),
-                          () => setIntensity((i) => Math.min(100, i + 5))
-                        )}
-                      </View>
-
-                      <View style={styles.rowDivider} />
-
                       <View style={styles.paramRow}>
                         <View style={styles.paramLabelBox}>
                           <Text style={styles.rowTitle}>Objectif chrono</Text>
@@ -1412,97 +1597,9 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
                           accessibilityLabel="Objectif chrono par course, en secondes"
                         />
                       </View>
-                    </View>
-                  </>
-                ) : (
-                  /* --- ENCHAÎNEMENT VARIÉ (ex: 120m, 150m, 120m) --- */
-                  <>
-                    <Text style={styles.sectionCaption}>Courses du bloc ({variedRuns.length})</Text>
-
-                    <View style={styles.groupedCard}>
-                      {variedRuns.map((runItem, runIdx) => {
-                        const isLastRun = runIdx === variedRuns.length - 1;
-                        return (
-                          <View
-                            key={runItem.id}
-                            style={[styles.variedRunRow, !isLastRun && styles.rowDividerBottom]}
-                          >
-                            <View style={styles.variedIndexBadge}>
-                              <Text style={styles.variedIndexText}>{runIdx + 1}</Text>
-                            </View>
-
-                            {/* Distance field */}
-                            <View style={styles.variedFieldCol}>
-                              <Text style={styles.variedFieldSub}>Distance</Text>
-                              <View style={styles.variedInputBox}>
-                                <TextInput
-                                  style={styles.variedInput}
-                                  keyboardType="number-pad"
-                                  value={String(runItem.distance)}
-                                  onChangeText={(t) => {
-                                    const parsed = parseInt(t, 10);
-                                    handleUpdateRunField(runItem.id, 'distance', isNaN(parsed) ? 0 : parsed);
-                                  }}
-                                  maxLength={5}
-                                  selectTextOnFocus
-                                  selectionColor={BLUE}
-                                  accessibilityLabel={`Distance de la course ${runIdx + 1}`}
-                                />
-                                <Text style={styles.unitTextSmall}>m</Text>
-                              </View>
-                            </View>
-
-                            {/* Intensity field */}
-                            <View style={styles.variedFieldCol}>
-                              <Text style={styles.variedFieldSub}>Intensité</Text>
-                              <View style={styles.variedInputBox}>
-                                <TextInput
-                                  style={styles.variedInput}
-                                  keyboardType="number-pad"
-                                  value={String(runItem.intensity)}
-                                  onChangeText={(t) => {
-                                    const parsed = parseInt(t, 10);
-                                    const bounded = isNaN(parsed) ? 5 : Math.min(100, Math.max(5, parsed));
-                                    handleUpdateRunField(runItem.id, 'intensity', bounded);
-                                  }}
-                                  maxLength={3}
-                                  selectTextOnFocus
-                                  selectionColor={BLUE}
-                                  accessibilityLabel={`Intensité de la course ${runIdx + 1}`}
-                                />
-                                <Text style={styles.unitTextSmall}>%</Text>
-                              </View>
-                            </View>
-
-                            {variedRuns.length > 1 && (
-                              <IconButton
-                                icon="trash-2"
-                                tone="danger"
-                                size={34}
-                                onPress={() => handleRemoveRunFromBlock(runItem.id)}
-                                accessibilityLabel={`Supprimer la course ${runIdx + 1}`}
-                                style={styles.variedDelete}
-                              />
-                            )}
-                          </View>
-                        );
-                      })}
-
-                      <PressableScale
-                        haptic="selection"
-                        activeScale={0.98}
-                        onPress={handleAddRunToBlock}
-                        accessibilityRole="button"
-                        style={[styles.actionRow, styles.actionRowTopBorder]}
-                      >
-                        <View style={styles.rowIcon}>
-                          <Feather name="plus" size={16} color={BLUE} />
-                        </View>
-                        <Text style={[styles.rowTitle, styles.rowTitleBlue]}>Ajouter une course</Text>
-                      </PressableScale>
-                    </View>
-                  </>
-                )}
+                    </>
+                  ) : null}
+                </View>
 
                 {/* 3. TEMPS DE RÉCUPÉRATION */}
                 <Text style={styles.sectionCaption}>Temps de récupération</Text>
@@ -1515,8 +1612,8 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
                     style={styles.clickableRow}
                   >
                     <View style={styles.clickableRowLeft}>
-                      <Text style={styles.rowTitle}>Repos entre répétitions</Text>
-                      <Text style={styles.rowSub}>Entre chaque course du bloc</Text>
+                      <Text style={styles.rowTitle}>Repos entre courses</Text>
+                      <Text style={styles.rowSub}>Entre deux courses du bloc</Text>
                     </View>
                     <View style={styles.clickableRowRight}>
                       <Text style={styles.clickableRowValue}>{formatRestDisplay(restReps)}</Text>
@@ -1525,6 +1622,29 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
                   </PressableScale>
 
                   <View style={styles.rowDivider} />
+
+                  {seriesCount > 1 ? (
+                    <>
+                      <PressableScale
+                        haptic="selection"
+                        activeScale={0.98}
+                        onPress={() => setIsRestSeriesPickerVisible(true)}
+                        accessibilityRole="button"
+                        style={styles.clickableRow}
+                      >
+                        <View style={styles.clickableRowLeft}>
+                          <Text style={styles.rowTitle}>Repos entre séries</Text>
+                          <Text style={styles.rowSub}>Après la dernière course de chaque série</Text>
+                        </View>
+                        <View style={styles.clickableRowRight}>
+                          <Text style={styles.clickableRowValue}>{formatRestDisplay(restSeries)}</Text>
+                          <Feather name="chevron-right" size={18} color={theme.colors.textMuted} />
+                        </View>
+                      </PressableScale>
+
+                      <View style={styles.rowDivider} />
+                    </>
+                  ) : null}
 
                   <PressableScale
                     haptic="selection"
@@ -1751,6 +1871,14 @@ export const RunWorkoutBuilder: React.FC<RunWorkoutBuilderProps> = ({
         />
 
         <RestTimePickerModal
+          visible={isRestSeriesPickerVisible}
+          initialSeconds={restSeries}
+          title="Repos entre séries"
+          onClose={() => setIsRestSeriesPickerVisible(false)}
+          onConfirm={(secs: number) => setRestSeries(secs)}
+        />
+
+        <RestTimePickerModal
           visible={isRestBlockPickerVisible}
           initialSeconds={restBlock}
           title="Repos après le bloc"
@@ -1898,10 +2026,6 @@ const styles = StyleSheet.create({
     marginLeft: 60,
     marginRight: 16,
   },
-  rowDividerBottom: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.hairline,
-  },
   rowIcon: {
     width: 32,
     height: 32,
@@ -1929,6 +2053,106 @@ const styles = StyleSheet.create({
   rowSubBlue: {
     color: BLUE,
     fontWeight: '600',
+  },
+  expressBox: {
+    borderWidth: 1,
+    borderColor: 'transparent',
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    backgroundColor: C.glassFill,
+    paddingHorizontal: 14,
+    height: 52,
+    justifyContent: 'center',
+  },
+  expressInput: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    paddingVertical: 0,
+    color: C.text,
+  },
+  keysRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  keyChip: {
+    minWidth: 48,
+    height: 36,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    backgroundColor: C.sprintyMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  keyChipText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: BLUE,
+  },
+  stripBox: {
+    marginTop: 14,
+  },
+  runEditor: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.hairline,
+    gap: 10,
+  },
+  runEditorHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  paramRowTight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  shapeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 14,
+  },
+  shapeChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: C.surface,
+  },
+  shapeChipOn: {
+    backgroundColor: BLUE,
+    borderColor: BLUE,
+  },
+  shapeChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.text,
+  },
+  shapeChipTextOn: {
+    color: ON_BLUE,
+  },
+  addRunRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.hairline,
+  },
+  volumeText: {
+    marginLeft: 'auto',
+    fontSize: 14,
+    fontWeight: '800',
+    color: C.text,
+    fontVariant: ['tabular-nums'],
   },
   helperText: {
     fontSize: 13,
@@ -2123,17 +2347,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     minHeight: 56,
   },
-  actionRowTopBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.hairline,
-  },
 
   // Block sheet: distance / steppers
-  manualDistanceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   distanceInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2150,18 +2365,12 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     textAlign: 'right',
-    minWidth: 64,
+    width: 72,
     paddingVertical: 0,
     color: C.text,
   },
   unitText: {
     fontSize: 16,
-    fontWeight: '700',
-    marginLeft: 4,
-    color: BLUE,
-  },
-  unitTextSmall: {
-    fontSize: 14,
     fontWeight: '700',
     marginLeft: 4,
     color: BLUE,
@@ -2235,56 +2444,6 @@ const styles = StyleSheet.create({
   },
 
   // Block sheet: varied runs
-  variedRunRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  variedIndexBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: BLUE_TINT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  variedIndexText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: BLUE,
-  },
-  variedFieldCol: {
-    flex: 1,
-  },
-  variedFieldSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginBottom: 5,
-    color: C.textSecondary,
-  },
-  variedInputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 12,
-    borderCurve: 'continuous',
-    backgroundColor: C.glassFill,
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  variedInput: {
-    fontSize: 16,
-    fontWeight: '700',
-    flex: 1,
-    textAlign: 'right',
-    paddingVertical: 0,
-    color: C.text,
-  },
-  variedDelete: {
-    marginBottom: 5,
-  },
 
   // Templates sheet
   tabsWrap: {

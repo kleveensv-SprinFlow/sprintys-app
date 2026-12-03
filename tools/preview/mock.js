@@ -12,6 +12,13 @@ const day = (offset, h = 18, m = 0) => {
 const dateOnly = (offset) => day(offset).slice(0, 10);
 
 const block = (name, type) => ({ id: name, name, type, exercises: [] });
+// A track session with real runs: 2 × 60 m, then 150-200-150 in one block, then 2 series of 3 × 100 m
+const run = (id, distance, intensity, restSeconds) => ({ id, distance, intensity, restSeconds });
+const pisteBlocks = () => [
+  { id: 'p1', name: 'Échauffement', type: 'sprint', restAfterBlock: 240, exercises: [{ id: 'p1_ex', name: '2 × 60 m', sets: [run('p1_0', 60, 80, 120), run('p1_1', 60, 80, 240)] }] },
+  { id: 'p2', name: 'Corps de séance', type: 'sprint', restAfterBlock: 480, exercises: [{ id: 'p2_ex', name: '150 · 200 · 150 m', sets: [run('p2_0', 150, 95, 180), run('p2_1', 200, 95, 180), run('p2_2', 150, 95, 480)] }] },
+  { id: 'p3', name: 'Vitesse', type: 'sprint', series: 2, restSeries: 360, restAfterBlock: 300, exercises: [{ id: 'p3_ex', name: '2 × (3 × 100 m)', sets: [run('p3_0', 100, 90, 120), run('p3_1', 100, 90, 120), run('p3_2', 100, 90, 360), run('p3_3', 100, 90, 120), run('p3_4', 100, 90, 120), run('p3_5', 100, 90, 300)] }] },
+];
 
 function buildData(opts = {}) {
   const minor = !!opts.minor;
@@ -51,7 +58,7 @@ function buildData(opts = {}) {
     status,
     intensity: 7,
     description: type === 'Jour de repos' ? 'Récupération, hydratation, sommeil' : '',
-    blocks: type === 'Jour de repos' ? [] : [block('Échauffement', 'warmup'), block('Corps de séance', 'main'), block('Retour au calme', 'cooldown')],
+    blocks: type === 'Jour de repos' ? [] : type === 'Piste' ? pisteBlocks() : [block('Échauffement', 'warmup'), block('Corps de séance', 'main'), block('Retour au calme', 'cooldown')],
     exercises: [],
     measures: {},
     source: 'coach',

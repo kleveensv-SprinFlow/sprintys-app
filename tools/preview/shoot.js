@@ -5,6 +5,7 @@
 //   route    : /  /calendar  /nutrition  /ai-access  /ai-access/new …   (les groupes d'expo-router ne figurent pas dans l'URL)
 //   hauteur  : 844 par défaut ; plus grand pour voir toute la page (le défilement est interne à l'écran)
 //   --click  : touche l'élément portant ce texte avant la capture (peut être répété, dans l'ordre)
+//   --type "Libellé=texte" : remplit le champ portant ce libellé d'accessibilité
 // Prérequis : node tools/preview/build.js (une fois, ou après chaque changement de code).
 const fs = require('fs');
 const http = require('http');
@@ -51,6 +52,7 @@ const SCENARIOS = { default: {}, minor: { minor: true }, stale: { staleWeight: t
     if (args[i] === '--click') clicks.push({ text: args[++i] });
     else if (args[i] === '--label') clicks.push({ label: args[++i] });
     else if (args[i] === '--scroll') clicks.push({ scroll: Number(args[++i]) });
+    else if (args[i] === '--type') clicks.push({ type: args[++i] });
     else if (args[i] === '--wait') wait = Number(args[++i]);
     else pos.push(args[i]);
   }
@@ -100,10 +102,14 @@ const SCENARIOS = { default: {}, minor: { minor: true }, stale: { staleWeight: t
       if (step.scroll) {
         await page.mouse.move(195, Number(height) / 2);
         await page.mouse.wheel(0, step.scroll);
+      } else if (step.type !== undefined) {
+        // "Libellé=texte" : remplit le champ portant ce libellé d'accessibilité
+        const [label, ...rest] = step.type.split('=');
+        await page.getByLabel(label, { exact: false }).first().fill(rest.join('='), { timeout: 8000 });
       } else if (step.label) {
         await page.getByLabel(step.label, { exact: true }).first().click({ timeout: 8000 });
       } else {
-        await page.getByText(step.text, { exact: false }).first().click({ timeout: 8000 });
+        await page.getByText(step.text, { exact: false }).filter({ visible: true }).first().click({ timeout: 8000 });
       }
       await page.waitForTimeout(1200);
     }
