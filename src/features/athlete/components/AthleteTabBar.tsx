@@ -1,44 +1,35 @@
-import React, { useRef, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, Animated, Platform, LayoutChangeEvent } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { GlassTabBarBackground, glassTabBar } from '../../../shared/components/GlassTabBarBackground';
+import { GlassTabBarBackground } from '../../../shared/components/GlassTabBarBackground';
 import { useTabBarStore } from '../../../shared/hooks/useTabBarSpace';
-import { useTheme } from '../../../core/theme';
-
+import { useTheme, universalColors } from '../../../core/theme';
 import { tourRef } from '../../onboarding/tourRegistry';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
 interface TabConfig {
   name: string;
   label: string;
-  renderIcon: (color: string, focused: boolean) => React.ReactNode;
+  /** Outline icon at rest, filled icon when selected (iOS convention, same on Android). */
+  icon: IoniconName;
+  iconActive: IoniconName;
 }
 
 const ATHLETE_TABS: Record<string, TabConfig> = {
-  index: {
-    name: 'index',
-    label: 'Accueil',
-    renderIcon: (color) => <Feather name="home" size={22} color={color} />,
-  },
-  calendar: {
-    name: 'calendar',
-    label: 'Séances',
-    renderIcon: (color) => <Feather name="calendar" size={22} color={color} />,
-  },
-  nutrition: {
-    name: 'nutrition',
-    label: 'Nutrition',
-    renderIcon: (color, focused) => (
-      <Ionicons name={focused ? 'restaurant' : 'restaurant-outline'} size={22} color={color} />
-    ),
-  },
-  message: {
-    name: 'message',
-    label: 'Messages',
-    renderIcon: (color) => <Feather name="message-circle" size={22} color={color} />,
-  },
+  index: { name: 'index', label: 'Accueil', icon: 'home-outline', iconActive: 'home' },
+  calendar: { name: 'calendar', label: 'Séances', icon: 'calendar-clear-outline', iconActive: 'calendar-clear' },
+  nutrition: { name: 'nutrition', label: 'Nutrition', icon: 'restaurant-outline', iconActive: 'restaurant' },
+  message: { name: 'message', label: 'Messages', icon: 'chatbubble-outline', iconActive: 'chatbubble' },
 };
+
+/** Floating capsule: margin to the screen edges and height of the bar itself. */
+const SIDE = 16;
+const BAR_HEIGHT = 64;
+const LENS_INSET = 5;
 
 const TabItem = ({
   tab,
@@ -54,132 +45,81 @@ const TabItem = ({
   badgeCount?: number;
 }) => {
   const theme = useTheme();
-  const scaleAnim = useRef(new Animated.Value(isFocused ? 1 : 0.95)).current;
-  const pillOpacity = useRef(new Animated.Value(isFocused ? 1 : 0)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.spring(scaleAnim, {
-        toValue: isFocused ? 1.08 : 1,
-        friction: 5,
-        tension: 80,
-        useNativeDriver: true,
-      }),
-      Animated.timing(pillOpacity, {
-        toValue: isFocused ? 1 : 0,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [isFocused]);
+  const scale = useRef(new Animated.Value(1)).current;
 
   const handlePress = () => {
-    // Haptic feedback
-    if (Platform.OS !== 'web') {
-      try {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      } catch (e) {
-        // ignore on unsupported devices
-      }
-    }
-
-    // Quick press bounce animation
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+    // Small press bounce on the icon only (the lens does the travelling)
     Animated.sequence([
-      Animated.timing(scaleAnim, {
-        toValue: 0.9,
-        duration: 80,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1.08,
-        friction: 4,
-        tension: 100,
-        useNativeDriver: true,
-      }),
+      Animated.timing(scale, { toValue: 0.86, duration: 70, useNativeDriver: true }),
+      Animated.spring(scale, { toValue: 1, friction: 4, tension: 160, useNativeDriver: true }),
     ]).start();
-
     onPress();
   };
 
-  const iconColor = isFocused ? theme.colors.accent : theme.colors.textSecondary;
+  const color = isFocused ? theme.colors.sprintyBlue : theme.colors.accentSecondary;
 
   return (
-    <TouchableOpacity
+    <Pressable
       ref={tourRef(`athlete.tab.${tab.name}`)}
-      accessibilityRole="button"
-      accessibilityState={isFocused ? { selected: true } : {}}
-      accessibilityLabel={tab.label}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isFocused }}
+      accessibilityLabel={badgeCount ? `${tab.label}, ${badgeCount} non lus` : tab.label}
       testID={`tab-${tab.name}`}
       onPress={handlePress}
       onLongPress={onLongPress}
-      activeOpacity={0.8}
       style={styles.tabButton}
+      android_ripple={{ color: universalColors.accentMuted, borderless: true, radius: 36 }}
     >
-      <Animated.View
-        style={[
-          styles.iconContainer,
-          {
-            transform: [{ scale: scaleAnim }],
-          },
-        ]}
-      >
-        {/* Soft active pill glow */}
-        <Animated.View
-          style={[
-            styles.activePill,
-            {
-              backgroundColor: theme.colors.accentMuted,
-              opacity: pillOpacity,
-            },
-          ]}
-        />
-        {tab.renderIcon(iconColor, isFocused)}
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <Ionicons name={isFocused ? tab.iconActive : tab.icon} size={24} color={color} />
         {!!badgeCount && badgeCount > 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
+          <View style={[styles.badge, { backgroundColor: theme.colors.error, borderColor: theme.colors.surface }]}>
+            <Text style={[styles.badgeText, { color: theme.colors.onAccent }]}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
           </View>
         )}
       </Animated.View>
-
-      <Text
-        style={[
-          styles.tabLabel,
-          {
-            color: isFocused ? theme.colors.accent : theme.colors.textSecondary,
-            fontWeight: isFocused ? '600' : '400',
-          },
-        ]}
-      >
+      <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
         {tab.label}
       </Text>
-
-      {/* Active Dot Indicator */}
-      {isFocused && (
-        <View style={[styles.activeDot, { backgroundColor: theme.colors.accent }]} />
-      )}
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
-export const AthleteTabBar: React.FC<BottomTabBarProps> = ({
-  state,
-  descriptors,
-  navigation,
-}) => {
+export const AthleteTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navigation }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
 
   const currentRoute = state.routes[state.index];
-  const focusedDescriptor = descriptors[currentRoute?.key];
-  const focusedOptions = focusedDescriptor?.options;
-
-  const PRIMARY_TABS = ['index', 'calendar', 'nutrition', 'message'];
-  const isPrimaryTab = PRIMARY_TABS.includes(currentRoute?.name);
+  const focusedOptions = descriptors[currentRoute?.key]?.options;
   const setTabBarHeight = useTabBarStore((s) => s.setHeight);
+
+  const visibleRoutes = state.routes.filter((r) => ATHLETE_TABS[r.name]);
+  const focusedSlot = Math.max(0, visibleRoutes.findIndex((r) => r.key === currentRoute?.key));
+  const bottom = Math.max(insets.bottom, 12);
+
+  // Lens that slides under the selected tab (one indicator, spring like iOS)
+  const [tabWidth, setTabWidth] = useState(0);
+  const lensX = useRef(new Animated.Value(0)).current;
+  const placed = useRef(false);
+  useEffect(() => {
+    if (!tabWidth) return;
+    const to = focusedSlot * tabWidth;
+    if (!placed.current) {
+      lensX.setValue(to);
+      placed.current = true;
+    } else {
+      Animated.spring(lensX, { toValue: to, friction: 9, tension: 90, useNativeDriver: true }).start();
+    }
+  }, [focusedSlot, tabWidth]);
+
+  const onListLayout = (e: LayoutChangeEvent) => {
+    if (visibleRoutes.length) setTabWidth(e.nativeEvent.layout.width / visibleRoutes.length);
+  };
 
   // Fetch des non-lus
   const [unreadCount, setUnreadCount] = React.useState(0);
-  
+
   React.useEffect(() => {
     const fetchUnreads = async () => {
       try {
@@ -188,7 +128,7 @@ export const AthleteTabBar: React.FC<BottomTabBarProps> = ({
         const { chatService } = require('../../../services/chatService');
         const user = useAuthStore.getState().user;
         if (!user?.id) return;
-        
+
         const { data } = await supabase
           .from('team_members')
           .select('team_id, status, teams ( coach_id )')
@@ -210,119 +150,113 @@ export const AthleteTabBar: React.FC<BottomTabBarProps> = ({
         // fail silently
       }
     };
-    
+
     fetchUnreads();
   }, [state.index]);
 
-  if (!isPrimaryTab || (focusedOptions?.tabBarStyle as any)?.display === 'none') {
+  if ((focusedOptions?.tabBarStyle as { display?: string } | undefined)?.display === 'none') {
     return null;
   }
 
   return (
-    // Floats over the screens as frosted glass; screens pad their content with useTabBarSpace()
+    // Floating frosted capsule; screens pad their content with useTabBarSpace()
     <View
-      style={[styles.barContainer, glassTabBar, { paddingBottom: Math.max(insets.bottom, 12) }]}
-      onLayout={(e) => setTabBarHeight(e.nativeEvent.layout.height)}
+      pointerEvents="box-none"
+      style={[styles.wrap, { bottom }]}
+      onLayout={(e) => setTabBarHeight(e.nativeEvent.layout.height + bottom)}
     >
-      <GlassTabBarBackground />
-      <View style={styles.tabList}>
-        {state.routes.map((route: any, index: number) => {
-          const tabConfig = ATHLETE_TABS[route.name];
-          if (!tabConfig) return null; // Ignore hidden screens
-
-          const isFocused = state.index === index;
-
-          const onPress = () => {
-            const event = navigation.emit({
-              type: 'tabPress',
-              target: route.key,
-              canPreventDefault: true,
-            });
-
-            if (!isFocused && !event.defaultPrevented) {
-              navigation.navigate(route.name);
-            }
-          };
-
-          const onLongPress = () => {
-            navigation.emit({
-              type: 'tabLongPress',
-              target: route.key,
-            });
-          };
-
-          return (
-            <TabItem
-              key={route.key}
-              tab={tabConfig}
-              isFocused={isFocused}
-              onPress={onPress}
-              onLongPress={onLongPress}
-              badgeCount={route.name === 'message' ? unreadCount : 0}
+      <View style={[styles.capsule, { borderColor: theme.colors.glassBorder }]} accessibilityRole="tablist">
+        <GlassTabBarBackground />
+        <View style={styles.tabList} onLayout={onListLayout}>
+          {tabWidth > 0 && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.lens,
+                { width: tabWidth - LENS_INSET * 2, backgroundColor: theme.colors.sprintyMuted, transform: [{ translateX: lensX }] },
+              ]}
             />
-          );
-        })}
+          )}
+          {visibleRoutes.map((route) => {
+            const tabConfig = ATHLETE_TABS[route.name];
+            const isFocused = route.key === currentRoute?.key;
+
+            const onPress = () => {
+              const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name);
+            };
+            const onLongPress = () => navigation.emit({ type: 'tabLongPress', target: route.key });
+
+            return (
+              <TabItem
+                key={route.key}
+                tab={tabConfig}
+                isFocused={isFocused}
+                onPress={onPress}
+                onLongPress={onLongPress}
+                badgeCount={route.name === 'message' ? unreadCount : 0}
+              />
+            );
+          })}
+        </View>
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  barContainer: {
-    paddingTop: 8,
+  wrap: {
+    position: 'absolute',
+    left: SIDE,
+    right: SIDE,
+  },
+  capsule: {
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    overflow: 'hidden',
+    // No shadow/elevation: under a translucent bar it shows through as a grey band (and overflow clips it on iOS)
+    backgroundColor: 'transparent',
   },
   tabList: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 8,
+  },
+  lens: {
+    position: 'absolute',
+    left: LENS_INSET,
+    top: LENS_INSET,
+    bottom: LENS_INSET,
+    borderRadius: (BAR_HEIGHT - LENS_INSET * 2) / 2,
   },
   tabButton: {
     flex: 1,
+    height: BAR_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
-    minHeight: 52,
-  },
-  iconContainer: {
-    width: 44,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  activePill: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 16,
+    gap: 2,
   },
   tabLabel: {
     fontSize: 11,
-    letterSpacing: 0.2,
-    marginTop: 1,
-  },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 3,
+    fontWeight: '600',
+    letterSpacing: 0.1,
   },
   badge: {
     position: 'absolute',
     top: -4,
-    right: -8,
-    backgroundColor: '#EF4444',
+    right: -10,
     borderRadius: 10,
-    minWidth: 18,
-    height: 18,
+    borderWidth: 1.5,
+    minWidth: 19,
+    height: 19,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 4,
   },
   badgeText: {
-    color: '#FFF',
     fontSize: 10,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
 });
-
