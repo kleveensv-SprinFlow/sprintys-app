@@ -20,7 +20,7 @@ function buildData(opts = {}) {
     full_name: 'Alex Martin',
     first_name: 'Alex',
     last_name: 'Martin',
-    role: 'athlete',
+    role: opts.coach ? 'coach' : 'athlete',
     gender: 'male',
     date_of_birth: minor ? dateOnly(-16 * 365) : '1998-05-12',
     height: 180,
@@ -96,8 +96,15 @@ const SESSION = {
   },
 };
 
+/** Session of the scenario's user (the role follows the profile: athlete or coach). */
+function sessionFor(data) {
+  const role = data.profile.role;
+  return { ...SESSION, user: { ...SESSION.user, user_metadata: { ...SESSION.user.user_metadata, role } } };
+}
+
 /** Installs the routes on a Playwright context. `seen` collects the requests the app made. */
 async function install(context, data, seen) {
+  const session = sessionFor(data);
   await context.route(`https://${SUPABASE_HOST}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -109,8 +116,8 @@ async function install(context, data, seen) {
 
     seen.add(`${req.method()} ${p}`);
 
-    if (p.startsWith('/auth/v1/user')) return json(SESSION.user);
-    if (p.startsWith('/auth/v1')) return json(SESSION);
+    if (p.startsWith('/auth/v1/user')) return json(session.user);
+    if (p.startsWith('/auth/v1')) return json(session);
     if (p.startsWith('/functions/v1')) return json({});
 
     if (p.startsWith('/rest/v1/rpc/')) {
@@ -174,4 +181,4 @@ async function install(context, data, seen) {
   });
 }
 
-module.exports = { install, SESSION, USER_ID, SUPABASE_HOST, buildData };
+module.exports = { install, SESSION, USER_ID, SUPABASE_HOST, buildData, sessionFor };

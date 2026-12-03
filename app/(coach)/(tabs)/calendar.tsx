@@ -1,21 +1,21 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { MonthlyCalendar, MonthWorkout } from '../../src/shared/components/MonthlyCalendar';
-import { workoutService } from '../../src/services/workoutService';
-import { periodService } from '../../src/services/periodService';
-import { TrainingPeriod } from '../../src/types/period';
-import { PeriodModal } from '../../src/features/calendar/components/PeriodModal';
-import { PressableScale } from '../../src/shared/components/PressableScale';
+import { MonthlyCalendar, MonthWorkout } from '../../../src/shared/components/MonthlyCalendar';
+import { workoutService } from '../../../src/services/workoutService';
+import { periodService } from '../../../src/services/periodService';
+import { TrainingPeriod } from '../../../src/types/period';
+import { PeriodModal } from '../../../src/features/calendar/components/PeriodModal';
+import { PressableScale } from '../../../src/shared/components/PressableScale';
 import { Feather } from '@expo/vector-icons';
 import { Text, View } from 'react-native';
-import { useTheme } from '../../src/core/theme';
-import { useAuthStore } from '../../src/store/authStore';
-import { useCoachStore, useCurrentTeam } from '../../src/store/coach/coachStore';
-import { TeamSwitcher } from '../../src/features/coach/components/TeamSwitcher';
+import { useTheme } from '../../../src/core/theme';
+import { useAuthStore } from '../../../src/store/authStore';
+import { useCoachStore, useCurrentTeam } from '../../../src/store/coach/coachStore';
+import { TeamSwitcher } from '../../../src/features/coach/components/TeamSwitcher';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-import { GlassScreen } from '../../src/shared/components/GlassScreen';
-import { useTabBarSpace } from '../../src/shared/hooks/useTabBarSpace';
+import { GlassScreen } from '../../../src/shared/components/GlassScreen';
+import { useTabBarSpace } from '../../../src/shared/hooks/useTabBarSpace';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function CoachCalendarScreen() {

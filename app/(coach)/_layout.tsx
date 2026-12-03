@@ -1,29 +1,33 @@
-import { Tabs } from 'expo-router';
-import { CoachTabBar } from '../../src/features/coach/components/CoachTabBar';
+import { Platform } from 'react-native';
+import { Stack } from 'expo-router';
+import { universalColors } from '../../src/core/theme';
 
-export default function CoachTabsLayout() {
+/**
+ * Coach area: a native stack with the tabs at its root.
+ * Detail screens (athlete, day, week, analysis, profile, Sprinty memory) are pushed on top:
+ * slide from the right and edge swipe back on iOS, slide from the right and system back (predictive back) on Android.
+ */
+export default function CoachLayout() {
   return (
-    <Tabs
-      tabBar={(props) => <CoachTabBar {...props} />}
-      // Back from a hidden screen (meal, day, profile…) returns to the screen it was opened from, not to Home
-      backBehavior="history"
+    <Stack
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: 'transparent' },
+        // Opaque: a transparent screen would show the one below during the push
+        contentStyle: { backgroundColor: universalColors.backdrop },
+        animation: Platform.OS === 'android' ? 'slide_from_right' : 'default',
+        gestureEnabled: true,
       }}
     >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="group" />
-      <Tabs.Screen name="calendar" />
-      <Tabs.Screen name="chat" options={{ tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="analyze" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      
-      {/* Cacher les écrans qui ne sont pas des onglets principaux et masquer la tabbar */}
-      <Tabs.Screen name="profile" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="athlete" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="day" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="week" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="sprinty-memory" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-    </Tabs>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="analyze" />
+      <Stack.Screen name="profile" />
+      <Stack.Screen name="week" />
+      <Stack.Screen name="sprinty-memory" />
+      <Stack.Screen name="day/[date]" />
+      <Stack.Screen name="athlete/[id]" />
+      <Stack.Screen name="athlete/[id]/calendar" />
+      <Stack.Screen name="athlete/[id]/performance" />
+      <Stack.Screen name="athlete/[id]/day/[date]" />
+    </Stack>
   );
 }
