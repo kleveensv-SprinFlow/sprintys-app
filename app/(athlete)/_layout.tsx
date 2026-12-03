@@ -1,32 +1,31 @@
-import { Tabs } from 'expo-router';
-import { AthleteTabBar } from '../../src/features/athlete/components/AthleteTabBar';
+import { Platform } from 'react-native';
+import { Stack } from 'expo-router';
+import { universalColors } from '../../src/core/theme';
 
-export default function TabsLayout() {
+/**
+ * Athlete area: a native stack with the tabs at its root.
+ * Detail screens (progression, weight, profile, group, day, meal, AI access) are pushed on top:
+ * slide from the right and edge swipe back on iOS, slide from the right and system back (predictive back) on Android.
+ */
+export default function AthleteLayout() {
   return (
-    <Tabs
-      tabBar={(props) => <AthleteTabBar {...props} />}
-      // Back from a hidden screen (meal, day, profile…) returns to the screen it was opened from, not to Home
-      backBehavior="history"
+    <Stack
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: 'transparent' },
+        // Opaque: a transparent screen would show the one below during the push
+        contentStyle: { backgroundColor: universalColors.backdrop },
+        animation: Platform.OS === 'android' ? 'slide_from_right' : 'default',
+        gestureEnabled: true,
       }}
     >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="calendar" />
-      <Tabs.Screen name="nutrition" />
-      <Tabs.Screen name="message" />
-      
-      {/* Hidden screens from the tab bar */}
-      <Tabs.Screen name="performance" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="body" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="groups" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="settings" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="ai-access" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="day/[date]" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="meal/[type]" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-    </Tabs>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="performance" />
+      <Stack.Screen name="body" />
+      <Stack.Screen name="groups" />
+      <Stack.Screen name="settings" />
+      <Stack.Screen name="ai-access" />
+      <Stack.Screen name="day/[date]" />
+      <Stack.Screen name="meal/[type]" />
+    </Stack>
   );
 }
-
-

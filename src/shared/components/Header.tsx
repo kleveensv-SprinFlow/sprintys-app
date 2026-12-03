@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, View, Text, StyleSheet } from 'react-native';
+import { Animated, View, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../core/theme';
 import { Feather } from '@expo/vector-icons';
@@ -16,9 +16,18 @@ interface HeaderProps {
   large?: boolean;
   /** Scroll position of the content below: the frosted bar fades in once content slides under it. */
   scrollY?: Animated.Value;
+  /**
+   * Pushed screens with a <LargeTitle> at the top of their content: the centered title stays hidden
+   * until the large one has scrolled under the bar (iOS large title collapse, drawn by us so Android matches).
+   */
+  collapsible?: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = ({ title, rightComponent, showBackButton, onBackPress, large, scrollY }) => {
+/** Scroll offset at which the large title has slid under the bar. */
+const COLLAPSE_START = 24;
+const COLLAPSE_END = 40;
+
+export const Header: React.FC<HeaderProps> = ({ title, rightComponent, showBackButton, onBackPress, large, scrollY, collapsible }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -26,6 +35,10 @@ export const Header: React.FC<HeaderProps> = ({ title, rightComponent, showBackB
   const barOpacity = scrollY
     ? scrollY.interpolate({ inputRange: [0, 16], outputRange: [0, 1], extrapolate: 'clamp' })
     : 0;
+  const titleOpacity =
+    collapsible && scrollY
+      ? scrollY.interpolate({ inputRange: [COLLAPSE_START, COLLAPSE_END], outputRange: [0, 1], extrapolate: 'clamp' })
+      : 1;
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top, 16) + 6 }]}>
@@ -47,12 +60,31 @@ export const Header: React.FC<HeaderProps> = ({ title, rightComponent, showBackB
               </PressableScale>
             )}
           </View>
-          <Text style={[styles.title, { color: theme.colors.text }]} numberOfLines={1}>
+          <Animated.Text
+            style={[styles.title, { color: theme.colors.text, opacity: titleOpacity }]}
+            numberOfLines={1}
+            // The large title already announces the screen; avoid reading it twice
+            importantForAccessibility={collapsible ? 'no' : 'auto'}
+            accessibilityElementsHidden={collapsible}
+          >
             {title}
-          </Text>
+          </Animated.Text>
           <View style={[styles.side, styles.sideRight]}>{rightComponent}</View>
         </View>
       )}
+    </View>
+  );
+};
+
+/** Large title at the top of a pushed screen's scroll content, paired with <Header collapsible />. */
+export const LargeTitle: React.FC<{ title: string; subtitle?: string; style?: StyleProp<ViewStyle> }> = ({ title, subtitle, style }) => {
+  const theme = useTheme();
+  return (
+    <View style={[styles.largeBlock, style]}>
+      <Text style={[styles.largeBlockTitle, { color: theme.colors.text }]} numberOfLines={2} accessibilityRole="header">
+        {title}
+      </Text>
+      {subtitle ? <Text style={[styles.largeSubtitle, { color: theme.colors.textSecondary }]}>{subtitle}</Text> : null}
     </View>
   );
 };
@@ -103,5 +135,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.8,
     marginRight: 12,
+  },
+  largeBlock: {
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+  largeBlockTitle: {
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+  },
+  largeSubtitle: {
+    fontSize: 15,
+    marginTop: 2,
   },
 });

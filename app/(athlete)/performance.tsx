@@ -2,7 +2,7 @@ import React from 'react';
 import { Animated } from 'react-native';
 import { useRouter } from 'expo-router';
 import { goBack } from '../../src/core/navigation';
-import { Header } from '../../src/shared/components/Header';
+import { Header, LargeTitle } from '../../src/shared/components/Header';
 import { GlassScreen } from '../../src/shared/components/GlassScreen';
 import { useFrostedHeader } from '../../src/shared/hooks/useFrostedHeader';
 import { useRefresh } from '../../src/shared/hooks/useRefresh';
@@ -18,13 +18,14 @@ export default function AthletePerformanceScreen() {
 
   return (
     <GlassScreen scrollY={scrollY}>
-      <Header title="Ma progression" showBackButton onBackPress={() => goBack(router, '/(athlete)')} scrollY={scrollY} />
+      <Header title="Progression" collapsible showBackButton onBackPress={() => goBack(router, '/(athlete)')} scrollY={scrollY} />
       <Animated.ScrollView
         {...scrollProps}
         refreshControl={refreshControl}
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 48 }}
         showsVerticalScrollIndicator={false}
       >
+        <LargeTitle title="Progression" />
         {user?.id ? <PerformanceView athleteId={user.id} mode="full" audience="athlete" refreshKey={refreshKey} /> : null}
       </Animated.ScrollView>
     </GlassScreen>

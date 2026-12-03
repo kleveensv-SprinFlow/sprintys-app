@@ -1,24 +1,24 @@
-import { Appear } from '../../src/shared/components/Appear';
+import { Appear } from '../../../src/shared/components/Appear';
 import React, { useState, useEffect } from 'react';
 import { Animated } from 'react-native';
-import { useNutritionStore } from '../../src/store/nutrition/nutritionStore';
-import { NutritionHeader } from '../../src/features/nutrition/components/NutritionHeader';
-import { DateSelector } from '../../src/features/nutrition/components/DateSelector';
-import { NutritionSummary } from '../../src/features/nutrition/components/NutritionSummary';
-import { GoalProgressCard } from '../../src/features/nutrition/components/GoalProgressCard';
-import { AdaptiveTargetCard } from '../../src/features/nutrition/components/AdaptiveTargetCard';
-import { MealSection } from '../../src/features/nutrition/components/MealSection';
-import { FoodSearchModal } from '../../src/features/nutrition/components/FoodSearchModal';
-import { NutritionSettingsModal } from '../../src/features/nutrition/components/NutritionSettingsModal';
-import { StreakCelebrationModal } from '../../src/features/nutrition/components/StreakCelebrationModal';
-import { useAuthStore } from '../../src/store/authStore';
+import { useNutritionStore } from '../../../src/store/nutrition/nutritionStore';
+import { NutritionHeader } from '../../../src/features/nutrition/components/NutritionHeader';
+import { DateSelector } from '../../../src/features/nutrition/components/DateSelector';
+import { NutritionSummary } from '../../../src/features/nutrition/components/NutritionSummary';
+import { GoalProgressCard } from '../../../src/features/nutrition/components/GoalProgressCard';
+import { AdaptiveTargetCard } from '../../../src/features/nutrition/components/AdaptiveTargetCard';
+import { MealSection } from '../../../src/features/nutrition/components/MealSection';
+import { FoodSearchModal } from '../../../src/features/nutrition/components/FoodSearchModal';
+import { NutritionSettingsModal } from '../../../src/features/nutrition/components/NutritionSettingsModal';
+import { StreakCelebrationModal } from '../../../src/features/nutrition/components/StreakCelebrationModal';
+import { useAuthStore } from '../../../src/store/authStore';
 import { useLocalSearchParams } from 'expo-router';
-import { supabase } from '../../src/services/supabase';
-import { GlassScreen } from '../../src/shared/components/GlassScreen';
-import { useTabBarSpace } from '../../src/shared/hooks/useTabBarSpace';
-import { useFrostedHeader } from '../../src/shared/hooks/useFrostedHeader';
+import { supabase } from '../../../src/services/supabase';
+import { GlassScreen } from '../../../src/shared/components/GlassScreen';
+import { useTabBarSpace } from '../../../src/shared/hooks/useTabBarSpace';
+import { useFrostedHeader } from '../../../src/shared/hooks/useFrostedHeader';
 
-import { useRefresh } from '../../src/shared/hooks/useRefresh';
+import { useRefresh } from '../../../src/shared/hooks/useRefresh';
 
 export default function NutritionScreen() {
   const params = useLocalSearchParams();

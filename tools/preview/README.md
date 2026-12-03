@@ -19,6 +19,8 @@ node tools/preview/shoot.js <scénario> <route> <sortie.png> [hauteur] [--click 
 | route | `/`, `/calendar`, `/nutrition`, `/ai-access`, `/ai-access/new`… (les groupes d'expo-router comme `(athlete)` ne figurent pas dans l'URL) |
 | hauteur | 844 par défaut. L'écran défile en interne : prendre 1100 à 1700 pour tout voir |
 | `--click "texte"` | touche l'élément portant ce texte avant la capture (répétable, dans l'ordre) pour ouvrir une fenêtre, un onglet… |
+| `--label "Retour"` | touche l'élément portant ce libellé d'accessibilité (boutons à icône seule) |
+| `--scroll 300` | fait défiler l'écran de 300 px (négatif pour remonter) |
 
 ## Ajouter un scénario ou des données
 Tout est dans `mock.js` : `buildData(options)` construit le profil, les séances, pesées, repas… et `install()` répond aux appels Supabase. Une table absente renvoie une liste vide ; une route d'écran qui plante en affichant « erreurs » dans la sortie indique en général une table ou une fonction à ajouter. Les filtres de requêtes ne sont pas appliqués (sauf `type_seance` pour les compétitions).

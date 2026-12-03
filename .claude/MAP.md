@@ -3,7 +3,7 @@
 Lis ce fichier AVANT de chercher. Mets-le à jour si tu ajoutes/déplaces un module. Tailles en lignes.
 
 ## Routes (`app/`, routing seul)
-- `(athlete)/` index, calendar, day/[date], nutrition, meal/[type], body, performance, groups, message, settings, ai-access/ (index, new, [id], guide, notes, activity)
+- `(athlete)/` pile native (_layout = Stack) : `(tabs)/` (index, calendar, nutrition, message + AthleteTabBar) puis sous-pages poussées day/[date], meal/[type], body, performance, groups, settings, ai-access/ (index, new, [id], guide, notes, activity). Grand titre qui se replie : `<Header collapsible>` + `<LargeTitle>`
 - `(coach)/` index, calendar, day/[date], week, group, chat, analyze, profile, athlete/[id] (+ calendar, performance, day/[date])
 - `(auth)/` login, signup, complete-profile, verify-email · `auth/` callback, reset-password · `chat/sprinty`, `chat/[type]/[id]` · `legal/[doc]`
 

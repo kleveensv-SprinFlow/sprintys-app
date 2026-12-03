@@ -12,7 +12,7 @@ import { useRouter } from 'expo-router';
 import { glassCard, glassRim } from '../../src/core/glass';
 import { GlassSheen } from '../../src/shared/components/GlassSheen';
 import { GlassScreen } from '../../src/shared/components/GlassScreen';
-import { Header } from '../../src/shared/components/Header';
+import { Header, LargeTitle } from '../../src/shared/components/Header';
 import { Input } from '../../src/shared/components/Input';
 import { Button } from '../../src/shared/components/Button';
 import { PressableScale } from '../../src/shared/components/PressableScale';
@@ -373,7 +373,7 @@ export default function GroupsScreen() {
 
   return (
     <GlassScreen scrollY={scrollY}>
-      <Header title="Mon groupe" showBackButton onBackPress={() => goBack(router, '/(athlete)')} scrollY={scrollY} />
+      <Header title="Mon groupe" collapsible showBackButton onBackPress={() => goBack(router, '/(athlete)')} scrollY={scrollY} />
 
       <Animated.ScrollView
         {...scrollProps}
@@ -383,6 +383,7 @@ export default function GroupsScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        <LargeTitle title="Mon groupe" style={{ paddingHorizontal: 4 }} />
         {isLoading && !hasLoaded && (
           <>
             <SkeletonCard lines={3} avatar />

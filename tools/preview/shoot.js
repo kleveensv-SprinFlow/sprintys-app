@@ -48,7 +48,9 @@ const SCENARIOS = { default: {}, minor: { minor: true }, stale: { staleWeight: t
   let wait = 6000;
   const pos = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--click') clicks.push(args[++i]);
+    if (args[i] === '--click') clicks.push({ text: args[++i] });
+    else if (args[i] === '--label') clicks.push({ label: args[++i] });
+    else if (args[i] === '--scroll') clicks.push({ scroll: Number(args[++i]) });
     else if (args[i] === '--wait') wait = Number(args[++i]);
     else pos.push(args[i]);
   }
@@ -93,8 +95,15 @@ const SCENARIOS = { default: {}, minor: { minor: true }, stale: { staleWeight: t
 
     await page.goto(`http://localhost:${port}${route}`, { waitUntil: 'load' });
     await page.waitForTimeout(wait);
-    for (const text of clicks) {
-      await page.getByText(text, { exact: false }).first().click({ timeout: 8000 });
+    for (const step of clicks) {
+      if (step.scroll) {
+        await page.mouse.move(195, Number(height) / 2);
+        await page.mouse.wheel(0, step.scroll);
+      } else if (step.label) {
+        await page.getByLabel(step.label, { exact: true }).first().click({ timeout: 8000 });
+      } else {
+        await page.getByText(step.text, { exact: false }).first().click({ timeout: 8000 });
+      }
       await page.waitForTimeout(1200);
     }
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });

@@ -118,7 +118,9 @@ function RootLayout() {
         // Prevent athlete from accessing coach routes
         router.replace('/(athlete)');
       } else if (user.role === 'coach' && isAthleteRoute) {
-        const readingNutrition = (segments as string[])[1] === 'nutrition' && params.readonly === 'true';
+        // Coach reading an athlete's nutrition (and its meals) in read-only mode, whatever the nesting of groups
+        const segs = segments as string[];
+        const readingNutrition = (segs.includes('nutrition') || segs.includes('meal')) && params.readonly === 'true';
         if (!readingNutrition) router.replace('/(coach)');
       }
     }

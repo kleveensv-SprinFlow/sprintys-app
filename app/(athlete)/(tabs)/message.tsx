@@ -1,28 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Animated } from 'react-native';
-import { Skeleton } from '../../src/shared/components/Skeleton';
+import { Skeleton } from '../../../src/shared/components/Skeleton';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { theme } from '../../src/core/theme';
-import { supabase } from '../../src/services/supabase';
-import { useAuthStore } from '../../src/store/authStore';
-import { chatService, GroupDiscussionsSummary } from '../../src/services/chatService';
+import { theme } from '../../../src/core/theme';
+import { supabase } from '../../../src/services/supabase';
+import { useAuthStore } from '../../../src/store/authStore';
+import { chatService, GroupDiscussionsSummary } from '../../../src/services/chatService';
 import { useRouter } from 'expo-router';
-import { GlassScreen } from '../../src/shared/components/GlassScreen';
-import { PressableScale } from '../../src/shared/components/PressableScale';
-import { glassSurface } from '../../src/core/glass';
-import { useTabBarSpace } from '../../src/shared/hooks/useTabBarSpace';
-import { GlassSheen } from '../../src/shared/components/GlassSheen';
-import { FrostedBar } from '../../src/shared/components/FrostedBar';
-import { useFrostedHeader } from '../../src/shared/hooks/useFrostedHeader';
-import { useSprintyChatStore } from '../../src/store/sprintyChatStore';
-import { formatListTime } from '../../src/shared/utils/chatTime';
+import { GlassScreen } from '../../../src/shared/components/GlassScreen';
+import { PressableScale } from '../../../src/shared/components/PressableScale';
+import { glassSurface } from '../../../src/core/glass';
+import { useTabBarSpace } from '../../../src/shared/hooks/useTabBarSpace';
+import { GlassSheen } from '../../../src/shared/components/GlassSheen';
+import { FrostedBar } from '../../../src/shared/components/FrostedBar';
+import { useFrostedHeader } from '../../../src/shared/hooks/useFrostedHeader';
+import { useSprintyChatStore } from '../../../src/store/sprintyChatStore';
+import { formatListTime } from '../../../src/shared/utils/chatTime';
 
-import { useRefresh } from '../../src/shared/hooks/useRefresh';
+import { useRefresh } from '../../../src/shared/hooks/useRefresh';
 
-import { tourRef } from '../../src/features/onboarding/tourRegistry';
-import { SprintyFace } from '../../src/features/sprinty/avatar/SprintyFace';
+import { tourRef } from '../../../src/features/onboarding/tourRegistry';
+import { SprintyFace } from '../../../src/features/sprinty/avatar/SprintyFace';
 const BLUE_TINT = 'rgba(0, 105, 232, 0.1)';
 
 /** One line of plain text from an AI reply (no markdown marks, no JSON blocks). */
